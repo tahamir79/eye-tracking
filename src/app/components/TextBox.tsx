@@ -8,16 +8,13 @@ export default function TextBox({
   hoveredKey,
   getKeyRef,
   isShiftActive,
+  onChooseSuggestion,
+  predictionSource,
 }) {
   const taRef = useRef(null);
 
-  const choose = (w) => {
-    setTypedText((p) => p + (p.endsWith(" ") ? "" : " ") + w + " ");
-    taRef.current?.focus();
-  };
-
   return (
-    <div className="flex flex-col items-center space-y-4 pt-4">
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "16px 0 8px" }}>
       {/* textarea */}
       <textarea
         ref={taRef}
@@ -25,34 +22,41 @@ export default function TextBox({
         onChange={(e) => setTypedText(e.target.value)}
         className="w-1/2 min-h-[120px] p-2 border rounded-md"
         placeholder="Start typing…"
+        aria-label="Typed text"
+        style={{ boxSizing: "border-box", width: "min(90vw, 900px)", minHeight: 120, padding: 12, border: "1px solid #b7bec8", borderRadius: 8, fontSize: 24, color: "#171717", background: "#fff" }}
       />
 
       {/* suggestion bar */}
-      <div className="flex gap-6 bg-gray-900 px-6 py-4 rounded-md">
+      <div aria-label="Word predictions" style={{ display: "flex", gap: 8, width: "min(90vw, 900px)", padding: 8, boxSizing: "border-box", borderRadius: 8, background: "#1c2533" }}>
         {suggestions.map((w, i) => (
           <button
             key={i}
-            data-value={w}                 /* for gaze click */
+            type="button"
+            data-value={`SUG${i}`}
             ref={getKeyRef(`SUG${i}`)}     /* register as edge-top */
-            onClick={() => choose(w)}
+            onClick={() => onChooseSuggestion(i)}
             style={{
               color: "#fff",
-              padding: "8px 24px",
-              fontSize: 20,
+              padding: "8px clamp(4px, 1.5vw, 24px)",
+              fontSize: "clamp(13px, 2vw, 20px)",
+              flex: 1,
+              minWidth: 0,
+              overflowWrap: "anywhere",
+              margin: 0,
               border: "none",
-              background: hoveredKey === w ? "#555" : "transparent",
+              background: hoveredKey === `SUG${i}` ? "#52657e" : "transparent",
               userSelect: "none",
               cursor: "pointer",
             }}
           >
-            {w}
+            {isShiftActive ? w.charAt(0).toUpperCase() + w.slice(1) : w}
           </button>
         ))}
       </div>
 
-      {isShiftActive && (
-        <div className="text-red-600 font-semibold">Shift key is active</div>
-      )}
+      <div aria-live="polite" style={{ minHeight: 18, fontSize: 12, color: "#5c6470" }}>
+        {isShiftActive ? "Shift on — next entry capitalized" : predictionSource === "openai" ? "AI word predictions" : "Local word predictions — no API credits needed"}
+      </div>
     </div>
   );
 }

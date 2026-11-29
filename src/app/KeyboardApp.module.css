@@ -1,0 +1,15 @@
+.compactIcon {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .controlLabel {
+    display: none;
+  }
+
+  .compactIcon {
+    display: inline;
+    font-size: 18px;
+    line-height: 1;
+  }
+}
