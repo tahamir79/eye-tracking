@@ -34,3 +34,18 @@ Run `npm test`, `npm run build`, then `npm start -- --port 3018`.
 Node tests cover input case, word completion/spacing, local prediction output, provider parsing, caching, request deduplication, quota/provider cooldowns and blink navigation. Browser checks cover the real mouse and gaze activation paths, one-shot Shift, suggestions, the 96-tile heatmap, return navigation/draft preservation and narrow-screen overflow. Real webcam accuracy remains a user trial.
 
 The deployment uses the latest patched 14.x framework release, 14.2.35, instead of the reference's 14.2.28. This is not a full framework migration or security audit; Next.js 14 is a legacy release line.
+
+## Verified production deployment — 2026-11-28
+
+- Public keyboard: https://eye-tracking-keyboard.vercel.app/
+- Original heatmap route: https://eye-tracking-keyboard.vercel.app/heatmap
+- Status/target: READY / production.
+- Implementation commit: `1dc10cc` on `keyboard-shift-heatmap`.
+- Deployment: `dpl_5jpjS3eLPw3X58kLBBzQVRHHpT2b`.
+- Immutable URL: https://eye-tracking-keyboard-f0oi2imaz-stahmir79gmailcoms-projects.vercel.app/
+- Vercel build: Next.js 14.2.35; 33 seconds; npm lockfile install and successful static/API output.
+- Verification: 14 Node tests; local and public production browser checks for lowercase, one-shot Shift, repeated toggles, shared gaze/mouse input, suggestion completion/spacing/case, 96 original heatmap tiles, draft restoration and 390px mobile layout. No uncaught browser runtime errors.
+- The real public prediction API returned HTTP 200 with local suggestions and `reason: not_configured`; no OpenAI key/model was copied or enabled. Invalid-input checks returned HTTP 400 locally.
+- Public keyboard/heatmap pages and all four prior public deployment URLs returned HTTP 200. The original `PaneGrid.jsx` blob is unchanged (`d83b53417afa668b0b1004cef7095e830e6a8252`).
+- Post-deployment error scan: zero error records in the five-minute Vercel runtime log window checked. No ongoing monitoring is configured by this change; real-user webcam accuracy and blink navigation still need a device trial.
+- Browser verification artifacts remain locally in the ignored `.tmp-browser/keyboard-heatmap-results` folder of the original checkout.
