@@ -13,8 +13,8 @@ const geistMono = localFont({
 });
 
 export const metadata = {
-  title: "Gaze Keyboard & Original Heatmap",
-  description: "Blink-to-type gaze keyboard with lowercase, Shift, word predictions and the original gaze heatmap.",
+  title: "Guided Gaze Keyboard Demo",
+  description: "A guided blink-to-type keyboard demo with fullscreen instructions, gaze-return reminders and the original heatmap.",
 };
 
 export default function RootLayout({ children }) {

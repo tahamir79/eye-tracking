@@ -2,6 +2,51 @@
   display: none;
 }
 
+.guidanceToast {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(580px, calc(100vw - 28px));
+  padding: 14px 18px;
+  border: 1px solid #e4d7b8;
+  border-radius: 12px;
+  background: #fffaf0;
+  color: #57451e;
+  text-align: left;
+  font-family: Arial, sans-serif;
+  box-shadow: 0 5px 24px rgb(31 41 55 / 13%);
+  pointer-events: none;
+}
+
+.guidanceToast strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.guidanceToast p {
+  margin: 4px 0 0;
+  color: #6f6040;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.guidanceIcon {
+  display: grid;
+  flex: 0 0 32px;
+  place-items: center;
+  height: 32px;
+  border-radius: 50%;
+  background: #f5e8c8;
+  font-size: 23px;
+}
+
 @media (max-width: 600px) {
   .controlLabel {
     display: none;

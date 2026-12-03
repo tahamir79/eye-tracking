@@ -12,6 +12,8 @@ import TextBox from "./components/TextBox.tsx";
 import { keyText, insertSuggestion } from "./lib/keyboardInput.mjs";
 import { localSuggestions, MAX_CONTEXT_LENGTH } from "./lib/predictions.mjs";
 import styles from "./KeyboardApp.module.css";
+import DemoGuide from "./components/DemoGuide";
+import { createGazeGuidance } from "./lib/gazeGuidance.mjs";
 
 /*  ========  CONSTANTS  ========  */
 const EAR_THRESHOLD = 0.25;
@@ -24,6 +26,33 @@ export default function Home() {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const layoutRef = useRef(null);
+  const [guideComplete, setGuideComplete] = useState(() => {
+    try { return sessionStorage.getItem("gaze-keyboard-guide-v1") === "complete"; }
+    catch { return false; }
+  });
+  const guideCompleteRef = useRef(guideComplete);
+  const guidanceController = useRef(null);
+  if (!guidanceController.current) guidanceController.current = createGazeGuidance();
+  const gazeCanSelect = useRef(false);
+  const gazeStatusRef = useRef("waiting");
+  const [gazeStatus, setGazeStatus] = useState("waiting");
+  const blinkWasClosed = useRef(false);
+  const sawOpenEyes = useRef(false);
+
+  const completeGuide = useCallback(() => {
+    guideCompleteRef.current = true;
+    try { sessionStorage.setItem("gaze-keyboard-guide-v1", "complete"); }
+    catch { /* The guide still works when storage is unavailable. */ }
+    setGuideComplete(true);
+  }, []);
+
+  const publishGuidance = useCallback((result) => {
+    gazeCanSelect.current = result.canSelect;
+    if (gazeStatusRef.current !== result.status) {
+      gazeStatusRef.current = result.status;
+      setGazeStatus(result.status);
+    }
+  }, []);
 
   /* typing state */
   const [typedText, setTypedText] = useState(() => {
@@ -148,7 +177,7 @@ export default function Home() {
       window.removeEventListener("resize", recalc);
       observer.disconnect();
     };
-  }, [cameraError]);
+  }, [cameraError, guideComplete]);
 
   /* ────────────────────────────────────────────── */
   /* 3.   EAR & blink detection helpers            */
@@ -171,7 +200,7 @@ export default function Home() {
   /* 4.   blink → “click” handler                  */
   /* ────────────────────────────────────────────── */
   const activateKey = useCallback((val) => {
-    if (!val) return;
+    if (!val || !guideCompleteRef.current) return;
     if (val === "Shift") {
       setShiftActive(!isShiftRef.current);
       return;
@@ -197,7 +226,7 @@ export default function Home() {
   }, [setShiftActive]);
 
   const clickCurrent = useCallback((x, y) => {
-    if (cooldownRef.current) return;
+    if (!guideCompleteRef.current || !gazeCanSelect.current || cooldownRef.current) return;
     const val = document.elementFromPoint(x, y)?.closest("[data-value]")?.dataset.value;
     if (!val) return;
     activateKey(val);
@@ -209,7 +238,13 @@ export default function Home() {
   /* 5.   start MediaPipe FaceMesh                 */
   /* ────────────────────────────────────────────── */
   useEffect(() => {
+    if (!guideComplete) return;
     let stopped = false;
+    let cameraStarted = false;
+    const controller = guidanceController.current;
+    publishGuidance(controller.reset());
+    blinkWasClosed.current = false;
+    sawOpenEyes.current = false;
     const fm = new FaceMesh({
       locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`,
     });
@@ -221,9 +256,23 @@ export default function Home() {
     });
 
     fm.onResults((res) => {
-      if (stopped) return;
+      if (stopped || document.hidden) return;
+      // A valid results callback means a transient processing failure recovered.
+      setCameraError("");
+      const now = performance.now();
       const lm = res.multiFaceLandmarks?.[0];
-      if (!lm) return;
+      if (!lm) {
+        publishGuidance(controller.update(null, bounds.current, now));
+        blinkWasClosed.current = false;
+        sawOpenEyes.current = false;
+        setHovered(null);
+        return;
+      }
+
+      const eyesClosed = blinked(lm);
+      const blinkStarted = sawOpenEyes.current && eyesClosed && !blinkWasClosed.current;
+      if (!eyesClosed) sawOpenEyes.current = true;
+      blinkWasClosed.current = eyesClosed;
 
       /* gaze point */
       const le = { x: (lm[33].x + lm[133].x) / 2, y: (lm[33].y + lm[133].y) / 2 };
@@ -235,8 +284,17 @@ export default function Home() {
 
       /* clamp to keyboard & suggestion bar */
       const kb = bounds.current;
+      // Evaluate the real, unclamped estimate. The old edge clamp can otherwise
+      // make a look-away appear to be a valid key at the keyboard's edge.
+      const guidance = controller.update({ x: sx, y: sy }, kb, now);
+      publishGuidance(guidance);
       sx = Math.max(kb.left, Math.min(sx, kb.right));
       sy = Math.max(kb.top - SUGGEST_BAR_HEIGHT, Math.min(sy, kb.bottom));
+      if (!guidance.canSelect) {
+        setHovered(null);
+        prevCursor.current = { x: sx, y: sy };
+        return;
+      }
 
       const α = 0.2;
       const smX = α * sx + (1 - α) * prevCursor.current.x;
@@ -244,8 +302,24 @@ export default function Home() {
       prevCursor.current = { x: smX, y: smY };
 
       setHovered(document.elementFromPoint(smX, smY)?.closest("[data-value]")?.dataset.value || null);
-      if (blinked(lm)) clickCurrent(smX, smY);
+      if (blinkStarted) clickCurrent(smX, smY);
     });
+
+    const pauseTracking = () => {
+      controller.reset();
+      publishGuidance(controller.tick(performance.now()));
+      sawOpenEyes.current = false;
+      blinkWasClosed.current = false;
+      setHovered(null);
+    };
+    document.addEventListener("visibilitychange", pauseTracking);
+    const watchdog = setInterval(() => {
+      if (cameraStarted && !stopped && !document.hidden) {
+        const result = controller.tick(performance.now());
+        publishGuidance(result);
+        if (!result.canSelect) setHovered(null);
+      }
+    }, 100);
 
     if (typeof window === "undefined") return;
     const video = videoRef.current;
@@ -253,7 +327,12 @@ export default function Home() {
       onFrame: async () => {
         if (stopped) return;
         try { await fm.send({ image: video }); }
-        catch { if (!stopped) setCameraError("Gaze tracking is unavailable. You can still use the keys with a mouse or touch."); }
+        catch {
+          if (!stopped) {
+            publishGuidance(controller.update(null, bounds.current, performance.now()));
+            setCameraError("Gaze tracking is unavailable. You can still use the keys with a mouse or touch.");
+          }
+        }
       },
       width: 640,
       height: 480,
@@ -262,21 +341,35 @@ export default function Home() {
       cam.stop();
       video.srcObject?.getTracks().forEach((track) => track.stop());
     };
-    cam.start().then(() => { if (stopped) stopCamera(); }).catch(() => {
+    cam.start().then(() => {
+      if (stopped) stopCamera();
+      else {
+        cameraStarted = true;
+        publishGuidance(controller.reset());
+        publishGuidance(controller.tick(performance.now()));
+      }
+    }).catch(() => {
       if (!stopped) setCameraError("Camera unavailable. Allow camera access for gaze typing, or use the keys with a mouse or touch.");
     });
     return () => {
       stopped = true;
+      clearInterval(watchdog);
+      document.removeEventListener("visibilitychange", pauseTracking);
+      controller.reset();
+      gazeCanSelect.current = false;
       stopCamera();
       void fm.close().catch(() => {});
     };
-  }, [blinked, clickCurrent]);
+  }, [blinked, clickCurrent, guideComplete, publishGuidance]);
 
   /* ────────────────────────────────────────────── */
   /* 6.  render                                    */
   /* ────────────────────────────────────────────── */
   return (
-    <div ref={layoutRef} style={{ minHeight: "100vh", fontSize: "115%" }}>
+    <>
+    {!guideComplete && <DemoGuide onStart={completeGuide} />}
+    <div ref={layoutRef} inert={guideComplete ? undefined : ""} aria-hidden={guideComplete ? undefined : true}
+      style={{ minHeight: "100vh", fontSize: "115%" }}>
       <video ref={videoRef} style={{ display: "none" }} />
       <canvas ref={canvasRef} style={{ display: "none" }} />
 
@@ -352,9 +445,22 @@ export default function Home() {
         Space
       </button>
       <p style={{ margin: "12px 16px", color: "#5c6470", fontSize: 13 }}>
-        Look at a key and blink to select it. Shift capitalizes the next entry. The green key opens the original heatmap.
+        Look at a key and blink to select it. If you look away, bring your gaze back to the keyboard.
+        {" "}Shift capitalizes the next entry. The green key opens the original heatmap.
       </p>
     </div>
+    {guideComplete && !cameraError && (gazeStatus === "away" || gazeStatus === "missing") && (
+      <div className={styles.guidanceToast} role="status" aria-live="polite" aria-atomic="true">
+        <span className={styles.guidanceIcon} aria-hidden="true">↘</span>
+        <div>
+          <strong>{gazeStatus === "missing" ? "Face not detected" : "Bring your gaze back to the keyboard"}</strong>
+          <p>{gazeStatus === "missing"
+            ? "Bring your face into the camera view, then look at the keyboard."
+            : "Blink selection is paused until your gaze returns. Look at a key, then blink to select it."}</p>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 Home.displayName = 'Home';
